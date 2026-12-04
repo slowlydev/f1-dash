@@ -33,15 +33,15 @@ export default function DelayInput({ className, saveDelay }: Props) {
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [delayState]);
 
-	useEffect(() => {
-		if (!isPaused) setDelayState(currentDelay.toString());
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [isPaused]);
-
-	useEffect(() => {
-		if (isPaused) setDelayState(currentDelay.toString());
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [currentDelay]);
+	useEffect(
+		() =>
+			useSettingsStore.subscribe((state, previous) => {
+				const resumed = !state.delayIsPaused && state.delayIsPaused !== previous.delayIsPaused;
+				const pausedDelayChanged = state.delayIsPaused && state.delay !== previous.delay;
+				if (resumed || pausedDelayChanged) setDelayState(state.delay.toString());
+			}),
+		[],
+	);
 
 	const handleChange = (v: string) => {
 		setDelayState(v);

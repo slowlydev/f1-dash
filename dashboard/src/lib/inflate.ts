@@ -11,7 +11,7 @@ export const inflate = <T>(data: string): T => {
 		bytes[i] = binaryString.charCodeAt(i);
 	}
 
-	const inflatedData = inflateRaw(bytes, { to: "string" });
+	const inflatedData = inflateRaw(bytes, { toText: true });
 
 	return JSON.parse(inflatedData);
 };
