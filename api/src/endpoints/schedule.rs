@@ -1,5 +1,4 @@
 use std::io::BufReader;
-use std::time::Duration;
 
 use anyhow::Error;
 use chrono::{DateTime, Datelike, NaiveDateTime, TimeZone, Utc};
@@ -8,7 +7,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use tracing::{debug, error, warn};
 
-use cached::proc_macro::io_cached;
+use cached::proc_macro::concurrent_cached;
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -149,10 +148,10 @@ fn update_round(event: IcalEvent, round: &mut Round, kind: &str) -> Result<(), E
     Ok(())
 }
 
-#[io_cached(
+#[concurrent_cached(
     map_error = r##"|e| anyhow::anyhow!(format!("disk cache error {:?}", e))"##,
     disk = true,
-    time = 1800
+    ttl_secs = 1800
 )]
 async fn get_schedule(year: i32) -> Result<Vec<Round>, anyhow::Error> {
     // webcal://ics.ecal.com/ecal-sub/660897ca63f9ca0008bcbea6/Formula%201.ics

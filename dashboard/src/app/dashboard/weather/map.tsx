@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import maplibregl, { Map, Marker } from "maplibre-gl";
+import { Map, Marker } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 
 import { fetchCoords } from "@/lib/geocode";
@@ -73,7 +73,7 @@ export function WeatherMap() {
 
 			const coords = coordsC || coordsA;
 
-			const libMap = new maplibregl.Map({
+			const libMap = new Map({
 				container: mapContainerRef.current,
 				style: "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json",
 				center: coords ? [coords.lon, coords.lat] : undefined,
