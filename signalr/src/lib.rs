@@ -7,6 +7,10 @@ use reqwest::{
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::TcpStream,
+};
 use tokio_stream::StreamExt;
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest, http::Request};
 use tracing::{debug, error, info, warn};
@@ -114,7 +118,13 @@ pub async fn create_client(base_url: &str, _hub: &str) -> Result<SignalrClient, 
         headers.insert(header::COOKIE, negotiation.cookie.parse()?);
     }
 
-    let (mut stream, res) = tokio_tungstenite::connect_async(req).await?;
+    let (mut stream, res) = match https_proxy() {
+        Some(proxy) if req.uri().scheme_str() == Some("wss") => {
+            let tunnel = connect_tunnel(&proxy, &req).await?;
+            tokio_tungstenite::client_async_tls(req, tunnel).await?
+        }
+        _ => tokio_tungstenite::connect_async(req).await?,
+    };
     debug!(?res, "ws connected");
 
     let json = serialize(&serde_json::json!({"protocol": "json", "version": 1}))?;
@@ -150,6 +160,57 @@ pub async fn create_client(base_url: &str, _hub: &str) -> Result<SignalrClient, 
     }
 
     Ok(SignalrClient { stream })
+}
+
+fn https_proxy() -> Option<Url> {
+    env::var("HTTPS_PROXY")
+        .or_else(|_| env::var("https_proxy"))
+        .ok()
+        .filter(|value| !value.is_empty())
+        .and_then(|value| Url::parse(&value).ok())
+}
+
+async fn connect_tunnel(proxy: &Url, req: &Request<()>) -> Result<TcpStream, anyhow::Error> {
+    let proxy_host = proxy
+        .host_str()
+        .ok_or_else(|| anyhow::anyhow!("HTTPS_PROXY has no host"))?;
+    let proxy_port = proxy.port_or_known_default().unwrap_or(3128);
+    let target_host = req
+        .uri()
+        .host()
+        .ok_or_else(|| anyhow::anyhow!("websocket url has no host"))?;
+    let target_port = req.uri().port_u16().unwrap_or(443);
+    let target = format!("{target_host}:{target_port}");
+
+    info!(proxy = %format!("{proxy_host}:{proxy_port}"), %target, "opening proxy tunnel");
+
+    let mut stream = TcpStream::connect((proxy_host, proxy_port)).await?;
+    stream
+        .write_all(format!("CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n").as_bytes())
+        .await?;
+
+    let mut response = Vec::new();
+    let mut byte = [0u8; 1];
+    while !response.ends_with(b"\r\n\r\n") {
+        if response.len() > 8192 {
+            return Err(anyhow::anyhow!("proxy CONNECT response too long"));
+        }
+        if stream.read(&mut byte).await? == 0 {
+            return Err(anyhow::anyhow!("proxy closed the connection during CONNECT"));
+        }
+        response.push(byte[0]);
+    }
+
+    let status_line = String::from_utf8_lossy(&response)
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .to_string();
+    if status_line.split_whitespace().nth(1) != Some("200") {
+        return Err(anyhow::anyhow!("proxy refused CONNECT to {target}: {status_line}"));
+    }
+
+    Ok(stream)
 }
 
 #[derive(Deserialize, Debug)]
